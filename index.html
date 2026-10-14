@@ -15,6 +15,8 @@ body.print-slip #a4-footer { display:none !important; }
 .slip-footer .slip-tax-note { font-weight:600; }
 .slip-footer .slip-brand-logos { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:4px; width:100%; max-width:100%; box-sizing:border-box; margin:4px auto 3px; break-inside:avoid; page-break-inside:avoid; }
 .slip-footer .slip-brand-logos img { display:block; flex:1 1 0; min-width:0; width:auto; height:auto; max-width:23%; max-height:20px; object-fit:contain; }
+/* Crop the unwanted black side bars on the original Alpha IT logo only; the logo artwork itself remains unchanged. */
+.slip-footer .slip-brand-logos img[alt="Alpha IT"] { clip-path: inset(0 10% 0 10%); }
 .slip-footer .slip-thanks { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; margin:2px auto 0; text-align:center; break-inside:avoid; page-break-inside:avoid; }
 .slip-footer .slip-thanks img { display:block; width:auto; height:auto; max-width:42px; max-height:28px; object-fit:contain; }
 .slip-footer .slip-thanks div { font-size:9px; line-height:1.15; font-weight:600; }
