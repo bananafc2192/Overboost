@@ -1825,69 +1825,69 @@ function goToQuote() {
 }
 
 async function confirmSale() {
+  const stockLabelFor = (it) => String(it.id||'').includes('(BNN)') ? 'BNN' : (String(it.id||'').includes('(อัลฟ่า)') || String(it.id||'').includes('(ALPHA)') ? 'ALPHA' : 'ไม่ระบุ');
+  const stockConfirmLines = cart.map(it => `${it.name} x${it.qty}\nProductID: ${it.id}\nStock: ${stockLabelFor(it)}`).join('\n\n');
+  if (!confirm('ตรวจสอบ Stock ก่อนขาย\n\n'+stockConfirmLines+'\n\nมั่นใจหรือไม่ที่จะขายสินค้าใน Stock ตามที่แสดง?')) return;
+  // ขอ Serial Number ต่อจำนวนสินค้าทุกชิ้นก่อนบันทึก เพื่อให้ลงทะเบียนประกันได้
+  const saleItems = JSON.parse(JSON.stringify(cart));
+  for (const it of saleItems) {
+    it.stockSource = stockLabelFor(it);
+    it.serials = Array.isArray(it.serials) ? it.serials : [];
+    if (it.serials.length !== it.qty) it.serials = [];
+    for (let unit=it.serials.length; unit<it.qty; unit++) {
+      const sn = prompt(`กรอก S/N ของสินค้า\n${it.name}\n${unit+1}/${it.qty}\n(เว้นว่างได้)`, '') ;
+      if (sn === null) return;
+      it.serials.push(String(sn).trim());
+    }
+  }
   const custName = document.getElementById('q-cust').textContent;
   const subTotal = cart.reduce((s, c) => s + c.price * c.qty, 0);
   const discountVal = discountApproved ? discountAmount : 0;
   const depositDeduct = getDepositDeductionAmount();
-  const finalGrand = Math.max(0, subTotal - discountVal - depositDeduct); // --- หักทั้งส่วนลดและมัดจำที่จ่ายไว้แล้วก่อนบันทึกยอดขาย ---
+  const finalGrand = Math.max(0, subTotal - discountVal - depositDeduct);
   const linkedDepositId = pendingDeposit ? pendingDeposit.id : '';
-
+  const invoiceNumber = 'OVB-' + new Date().toISOString().replace(/[-:T.Z]/g,'').slice(2,14) + '-' + Math.floor(Math.random()*900+100);
   const sale = {
-    id: Date.now(),
+    id: Date.now(), invoiceNumber,
     time: new Date().toLocaleString('sv-SE', {timeZone:'Asia/Bangkok'}).replace(' ','T'),
-    seller: currentUser.username,
-    sellerName: currentUser.name,
-    customer: custName,
-    phone: document.getElementById('q-phone').textContent,
+    seller: currentUser.username, sellerName: currentUser.name,
+    customer: custName, phone: document.getElementById('q-phone').textContent,
     note: document.getElementById('q-note').value,
-    items: JSON.parse(JSON.stringify(cart)),
-    total: finalGrand,     // บันทึกยอดที่หักส่วนลด+มัดจำแล้วให้ถูกต้อง
-    discount: discountVal  // เก็บประวัติไว้ด้วยว่าบิลนี้ลดไปเท่าไหร่
+    items: saleItems, total: finalGrand, discount: discountVal,
+    confirmStock: true
   };
-  
   const btn = document.querySelector('.btn-confirm-sale');
-  btn.textContent = '⏳ กำลังบันทึก...';
-  btn.disabled = true;
+  btn.textContent = '⏳ กำลังบันทึก...'; btn.disabled = true;
   try {
     const saleEncoded = encodeURIComponent(JSON.stringify(sale));
     const saleRes = await fetch(API_URL + '?action=addSale&data=' + saleEncoded);
     const saleResult = await saleRes.json();
     if (!saleResult.ok) throw new Error(saleResult.error || 'Save failed');
-    showToast('✅ บันทึกการขายสำเร็จ กำลังพิมพ์...', 'success');
+    sale.invoiceNumber = saleResult.invoiceNumber || invoiceNumber;
+    showToast('✅ บันทึกการขายสำเร็จ Invoice '+sale.invoiceNumber, 'success');
   } catch(e) {
-    // Fallback to localStorage
-    const sales = getSales();
-    sales.push(sale);
-    localStorage.setItem('ovb_sales', JSON.stringify(sales));
-    showToast('✅ บันทึกแบบ offline สำเร็จ กำลังพิมพ์...', 'success');
+    // Do not fallback to local-only sales when the API rejects the stock validation.
+    showToast('❌ บันทึกไม่สำเร็จ: '+e.message, 'error');
+    btn.textContent = '🖨️ พิมพ์ & บันทึกการขาย'; btn.disabled = false; return;
   }
-
-  // 🔖 ถ้าบิลนี้เชื่อมกับมัดจำ -> อัปเดตสถานะมัดจำเป็น "รับของแล้ว" พร้อมอ้างอิงบิลขายที่ตัดจริง
   if (linkedDepositId) {
-    fetch(SCRIPT_URL, {
-      method: 'POST',
-      body: JSON.stringify({ action: 'completeDeposit', id: linkedDepositId, linkedSaleId: sale.id })
-    }).catch(err => console.error('Error completing deposit:', err));
-    pendingDeposit = null;
-    updateDepositLinkBanners();
+    fetch(SCRIPT_URL, {method:'POST',body:JSON.stringify({action:'completeDeposit',id:linkedDepositId,linkedSaleId:sale.id})}).catch(err=>console.error(err));
+    pendingDeposit = null; updateDepositLinkBanners();
   }
-
-  // 🖨️ พิมพ์ทันทีหลังบันทึกสำเร็จ (รวมสองปุ่มเป็นปุ่มเดียว ไม่ต้องกดซ้ำซ้อน)
+  window.currentPrintedSale = sale;
+  // Inject invoice number and S/N details into the printable receipt without changing discount calculations.
+  let invoiceMeta = document.getElementById('q-invoice-number');
+  if (!invoiceMeta) { invoiceMeta = document.createElement('div'); invoiceMeta.id='q-invoice-number'; invoiceMeta.style.cssText='font-weight:bold;margin:4px 0;text-align:right'; const meta=document.querySelector('#page-quote .quote-meta'); if(meta) meta.appendChild(invoiceMeta); }
+  invoiceMeta.textContent = 'Invoice: ' + sale.invoiceNumber;
+  document.getElementById('quote-body').innerHTML = sale.items.map(it => {
+    const snTxt=(it.serials||[]).filter(Boolean).join(', ');
+    return `<tr><td style="font-size:11px">${it.id||''}</td><td>${it.name||''}${snTxt?`<div style="font-size:10px;margin-top:2px">S/N: ${snTxt}</div>`:''}</td><td style="text-align:right">${fmt(it.price||0)}</td><td style="text-align:right">${it.qty||1}</td><td style="text-align:right">${fmt((it.price||0)*(it.qty||1))}</td></tr>`;
+  }).join('');
   doPrint();
-
-  cart = [];
-  updateCartBadge();
-  if (typeof resetDiscount === 'function') resetDiscount();
-  if (typeof clearHistCache === 'function') clearHistCache(); // ล้าง cache ประวัติ
-  document.getElementById('cust-name').value = '';
-  document.getElementById('cust-phone').value = '';
-  document.getElementById('cust-note').value = '';
-  btn.textContent = '🖨️ พิมพ์ & บันทึกการขาย';
- btn.disabled = false;
-  setTimeout(() => {
-    showPage('products');
-    loadProductsFromSheet(); // <--- เติมบรรทัดนี้เข้าไปครับ
-  }, 1200);
+  cart=[]; updateCartBadge(); if(typeof resetDiscount==='function') resetDiscount(); if(typeof clearHistCache==='function') clearHistCache();
+  document.getElementById('cust-name').value=''; document.getElementById('cust-phone').value=''; document.getElementById('cust-note').value='';
+  btn.textContent='🖨️ พิมพ์ & บันทึกการขาย'; btn.disabled=false;
+  setTimeout(()=>{showPage('products');loadProductsFromSheet();},1200);
 }
 
 function getSales() {
@@ -3028,6 +3028,7 @@ async function reprintFromHistory(saleId) {
     
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; border-bottom:1px solid #333; padding-bottom:10px;">
       <h3 style="margin:0; color:#fff; font-size:18px;">📝 สร้างใบเสนอราคา (Quotation)</h3>
+      <button type="button" onclick="manageSavedQuotes()" style="background:#2563eb;color:#fff;border:0;border-radius:5px;padding:6px 10px;cursor:pointer;margin-left:auto;margin-right:10px">📂 ใบเสนอราคาที่บันทึก</button>
       <button onclick="closeQuoteModal()" style="background:transparent; border:none; color:#aaa; font-size:20px; cursor:pointer;">✕</button>
     </div>
     
@@ -3981,10 +3982,35 @@ async function renderClaimHistory(keyword) {
 // --- โซนระบบใบเสนอราคา (ชุดสมบูรณ์) ---
 
 let quoteItems = [];
+let editingQuoteId = null;
+let editingQuoteReferenceId = null;
 
 // เปิด Modal
 function openQuoteModal() {
     document.getElementById('quote-modal').style.display = 'flex';
+}
+
+async function manageSavedQuotes() {
+  try {
+    const res=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'getQuotes'})});
+    const data=await res.json(); if(data.status!=='success') throw new Error(data.message||'โหลดรายการไม่สำเร็จ');
+    const list=data.quotes||[]; if(!list.length){alert('ยังไม่มีใบเสนอราคาที่บันทึกไว้');return;}
+    const options=list.slice().reverse().map(q=>`${q.id} | ${q.cust} | ${q.total}`).join('\n');
+    const mode=prompt('เลือกการจัดการใบเสนอราคา\n1 = เปิด/แก้ไข\n2 = ลบ\n\n'+options); if(!mode)return;
+    const id=prompt('พิมพ์เลขใบเสนอราคาที่ต้องการ '+(mode.trim()==='2'?'ลบ':'เปิด/แก้ไข')+':'); if(!id)return;
+    const q=list.find(x=>x.id===id.trim()); if(!q){alert('ไม่พบเลขเอกสาร');return;}
+    if(mode.trim()==='2'){await deleteSavedQuote(q.id);return;} if(mode.trim()!=='1'){alert('ตัวเลือกไม่ถูกต้อง');return;}
+    let parsed=[]; try{parsed=JSON.parse(q.items||'[]');}catch(e){}
+    if(parsed && parsed.items) parsed=parsed.items;
+    if(!Array.isArray(parsed)){alert('รายการเดิมเป็นรูปแบบข้อความเก่า ไม่สามารถโหลดเป็นรายการแก้ไขอัตโนมัติได้');return;}
+    editingQuoteId=q.id; editingQuoteReferenceId=null; quoteItems=parsed;
+    document.getElementById('qt-cust').value=q.cust||''; if(document.getElementById('qt-phone'))document.getElementById('qt-phone').value=q.phone||'';
+    renderQuoteItems(); openQuoteModal(); showToast('กำลังแก้ไขใบเสนอราคา '+q.id,'info');
+  }catch(err){alert('เปิดรายการใบเสนอราคาไม่สำเร็จ: '+err.message);}
+}
+async function deleteSavedQuote(id) {
+  if(!confirm('ยืนยันลบใบเสนอราคา '+id+' ?'))return;
+  try{const r=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'deleteQuote',id})});const d=await r.json();if(d.status!=='success')throw new Error(d.message||'ลบไม่สำเร็จ');showToast('ลบใบเสนอราคาแล้ว','success');}catch(e){alert(e.message);}
 }
 
 // ปิด Modal
@@ -4173,7 +4199,13 @@ function processQuote(showItemPrices = true) {
     // วันที่ และ เลขที่บิล
     const d = new Date();
     const dateStr = `${d.getDate().toString().padStart(2,'0')}/${(d.getMonth()+1).toString().padStart(2,'0')}/${d.getFullYear()}`;
-    const quoteId = `QT${d.getFullYear().toString().substring(2)}${(d.getMonth()+1).toString().padStart(2,'0')}${d.getDate().toString().padStart(2,'0')}-${Math.floor(Math.random()*1000)}`;
+    let quoteId = `QT${d.getFullYear().toString().substring(2)}${(d.getMonth()+1).toString().padStart(2,'0')}${d.getDate().toString().padStart(2,'0')}-${Math.floor(Math.random()*1000)}`;
+    let quoteSaveAction = 'saveQuote';
+    let quoteRef = '';
+    if (editingQuoteId) {
+      if (confirm('บันทึกการแก้ไขทับใบเสนอราคาเดิม '+editingQuoteId+' ?\nกด OK = ใช้เลขเดิม / Cancel = ออกเลขใหม่และอ้างอิงใบเดิม')) { quoteId=editingQuoteId; quoteSaveAction='updateQuote'; }
+      else { quoteRef=editingQuoteId; editingQuoteId=null; }
+    }
 
     // 3. วาดหน้าตาบิล A4 + โลโก้และข้อมูลร้านคุณโต้ง
     printDiv.innerHTML = `
@@ -4282,15 +4314,16 @@ function processQuote(showItemPrices = true) {
             fetch(targetUrl, {
                 method: 'POST',
                 body: JSON.stringify({
-                    action: 'saveQuote', // ตรงกับโค้ด Apps Script ฝั่งรับ
+                    action: quoteSaveAction, // save/update document
                     data: {
-                        id: quoteId,
+                        id: editingQuoteId || quoteId,
+                        referenceId: quoteRef || editingQuoteReferenceId || '',
                         date: dateStr,
                         cust: cust,
                         phone: phone,
                         total: grandTotal,
                         seller: 'หน้าร้าน', 
-                        items: itemsForSheet
+                        items: JSON.stringify(quoteItems)
                     }
                 })
             }).catch(e => console.log("บันทึกชีตไม่สำเร็จ: ", e));
