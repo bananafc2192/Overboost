@@ -4026,17 +4026,23 @@ async function manageSavedQuotes() {
     const res=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'getQuotes'})});
     const data=await res.json(); if(data.status!=='success') throw new Error(data.message||'โหลดรายการไม่สำเร็จ');
     const list=data.quotes||[]; if(!list.length){alert('ยังไม่มีใบเสนอราคาที่บันทึกไว้');return;}
-    const options=list.slice().reverse().map(q=>`${q.id} | ${q.cust} | ${q.total}`).join('\n');
-    const mode=prompt('เลือกการจัดการใบเสนอราคา\n1 = เปิด/แก้ไข\n2 = ลบ\n\n'+options); if(!mode)return;
-    const id=prompt('พิมพ์เลขใบเสนอราคาที่ต้องการ '+(mode.trim()==='2'?'ลบ':'เปิด/แก้ไข')+':'); if(!id)return;
-    const q=list.find(x=>x.id===id.trim()); if(!q){alert('ไม่พบเลขเอกสาร');return;}
-    if(mode.trim()==='2'){await deleteSavedQuote(q.id);return;} if(mode.trim()!=='1'){alert('ตัวเลือกไม่ถูกต้อง');return;}
-    let parsed=[]; try{parsed=JSON.parse(q.items||'[]');}catch(e){}
-    if(parsed && parsed.items) parsed=parsed.items;
-    if(!Array.isArray(parsed)){alert('รายการเดิมเป็นรูปแบบข้อความเก่า ไม่สามารถโหลดเป็นรายการแก้ไขอัตโนมัติได้');return;}
-    editingQuoteId=q.id; editingQuoteReferenceId=null; quoteItems=parsed;
-    document.getElementById('qt-cust').value=q.cust||''; if(document.getElementById('qt-phone'))document.getElementById('qt-phone').value=q.phone||'';
-    renderQuoteItems(); openQuoteModal(); showToast('กำลังแก้ไขใบเสนอราคา '+q.id,'info');
+    showQuotePicker(list);
+  }catch(err){alert('เปิดรายการใบเสนอราคาไม่สำเร็จ: '+err.message);}
+}
+function quotePickerEscape(s){return String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));}
+function showQuotePicker(list){
+  document.getElementById('quote-picker-overlay')?.remove();
+  const overlay=document.createElement('div'); overlay.id='quote-picker-overlay';
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;';
+  const rows=list.slice().reverse().map(q=>{const enc=encodeURIComponent(q.id);return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#202020;border:1px solid #444;border-radius:10px;padding:12px;margin:8px 0;"><div style="flex:1;min-width:220px;"><button onclick="copyQuoteNumber(decodeURIComponent('${enc}'))" title="คลิกเพื่อ Copy เลขใบเสนอราคา" style="display:block;background:transparent;border:0;color:#8ec5ff;font-size:16px;font-weight:bold;cursor:pointer;padding:0;text-align:left;user-select:text;">${quotePickerEscape(q.id)} <span style="font-size:12px;color:#aaa;">📋 Copy</span></button><div style="color:#ddd;margin-top:5px;">${quotePickerEscape(q.cust||'-')} | ${quotePickerEscape(q.total??'-')}</div></div><button onclick="loadQuoteForEdit(decodeURIComponent('${enc}'))" style="background:#2563eb;color:white;border:0;border-radius:7px;padding:9px 12px;cursor:pointer;">เปิด/แก้ไข</button><button onclick="deleteSavedQuote(decodeURIComponent('${enc}'))" style="background:#b91c1c;color:white;border:0;border-radius:7px;padding:9px 12px;cursor:pointer;">ลบ</button></div>`}).join('');
+  overlay.innerHTML=`<div style="background:#151515;color:white;border:1px solid #555;border-radius:14px;width:min(760px,96vw);max-height:85vh;overflow:auto;padding:18px;box-shadow:0 15px 50px #000;"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><h2 style="margin:0 0 12px;">จัดการใบเสนอราคา</h2><button onclick="document.getElementById('quote-picker-overlay').remove()" style="background:#555;color:white;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;">ปิด</button></div><div style="color:#aaa;font-size:13px;margin-bottom:10px;">คลิกเลขใบเสนอราคาเพื่อ Copy หรือเลือกเปิด/แก้ไขและลบจากรายการได้ทันที</div>${rows}</div>`;
+  document.body.appendChild(overlay);
+}
+async function copyQuoteNumber(id){try{await navigator.clipboard.writeText(id);showToast('Copy เลขใบเสนอราคาแล้ว: '+id,'success');}catch(e){prompt('คัดลอกเลขใบเสนอราคานี้:',id);}}
+async function loadQuoteForEdit(id){
+  try{const res=await fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({action:'getQuotes'})});const data=await res.json();if(data.status!=='success')throw new Error(data.message||'โหลดรายการไม่สำเร็จ');const q=(data.quotes||[]).find(x=>x.id===id);if(!q)throw new Error('ไม่พบเลขเอกสาร');
+    let parsed=[];try{parsed=JSON.parse(q.items||'[]');}catch(e){}if(parsed&&parsed.items)parsed=parsed.items;if(!Array.isArray(parsed)){alert('รายการเดิมเป็นรูปแบบข้อความเก่า ไม่สามารถโหลดเป็นรายการแก้ไขอัตโนมัติได้');return;}
+    editingQuoteId=q.id;editingQuoteReferenceId=null;quoteItems=parsed;document.getElementById('qt-cust').value=q.cust||'';if(document.getElementById('qt-phone'))document.getElementById('qt-phone').value=q.phone||'';renderQuoteItems();document.getElementById('quote-picker-overlay')?.remove();openQuoteModal();showToast('กำลังแก้ไขใบเสนอราคา '+q.id,'info');
   }catch(err){alert('เปิดรายการใบเสนอราคาไม่สำเร็จ: '+err.message);}
 }
 async function deleteSavedQuote(id) {
