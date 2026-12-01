@@ -1503,12 +1503,43 @@ function resetDiscount() {
   if (statusEl) statusEl.innerHTML = '';
 }
 
+function productMatchesCategoryAcrossStocks(p, selectedCat) {
+  if (!selectedCat) return true;
+  if (p.catId === selectedCat) return true;
+  // CAT21 (ALPHA) is a mixed-category bucket; match its products by their names/IDs
+  // to the corresponding legacy BNN category without changing stock source or CAT IDs.
+  if (p.catId !== 'CAT21') return false;
+  const text = `${p.name || ''} ${p.id || ''}`.toLowerCase();
+  const patterns = {
+    CAT01: /\b(cpu|ryzen|core\s*i[3579]|core\s*ultra)\b/,
+    CAT02: /(mainboard|motherboard|\bm\/b\b|\bboard\b)/,
+    CAT03: /(\bram\b|memory|ddr[345])/,
+    CAT04: /(\bvga\b|graphics card|\brtx\b|\bgtx\b|\brx[0-9])/,
+    CAT05: /(\bssd\b|\bhdd\b|nvme|\bdrive\b|\bstorage\b)/,
+    CAT06: /(notebook|laptop|\bnb\b|all.?in.?one|\baio\b|pc2?\s)/,
+    CAT07: /(\bmonitor\b|\bdisplay\b|\bจอ\b)/,
+    CAT08: /(\bpsu\b|power supply)/,
+    CAT09: /(\bcase\b|\bchassis\b)/,
+    CAT10: /(smartphone|\bphone\b|มือถือ)/,
+    CAT11: /(accessor|สาย|adapter|usb|mouse|keyboard)/,
+    CAT12: /(printer|\bink\b|หมึก)/,
+    CAT13: /(\bups\b|uninterruptible)/,
+    CAT14: /(adapter|\bcharger\b|power adapter)/,
+    CAT15: /(monitor part|panel|led screen)/,
+    CAT16: /(chair|desk|โต๊ะ|เก้าอี้)/,
+    CAT17: /(network|router|switch|cctv|\butp\b|\blan\b)/,
+    CAT18: /(cooling|cooler|fan|พัดลม)/,
+    CAT19: /(macbook|mac\s|\bmac\b)/
+  };
+  return patterns[selectedCat] ? patterns[selectedCat].test(text) : false;
+}
+
 function filterProducts() {
   const q = document.getElementById('search-input').value.toLowerCase();
   const cat = document.getElementById('cat-filter').value;
   filteredProds = PRODUCTS.filter(p => {
-    const matchCat = !cat || p.catId === cat;
-    const matchQ = !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
+    const matchCat = productMatchesCategoryAcrossStocks(p, cat);
+    const matchQ = !q || (p.name || '').toLowerCase().includes(q) || (p.id || '').toLowerCase().includes(q);
     return matchCat && matchQ;
   });
   currentPage = 1;
