@@ -4109,6 +4109,9 @@ function updateQuoteItemCost(index, val) {
     renderQuoteItems();
 }
 function updateQuoteItemName(index, val) { quoteItems[index].name = val; }
+function updateQuoteItemDescription(index, val) { quoteItems[index].description = val; }
+
+function quoteHtmlEscape(value) { return String(value ?? '').replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c])); }
 
 function renderQuoteItems() {
     const container = document.getElementById('qt-items-container');
@@ -4133,7 +4136,10 @@ function renderQuoteItems() {
         grandCost += rowCost;
         html += `
         <div style="display:grid; grid-template-columns:${isAdmin ? '2fr 60px 95px 95px 95px 95px 30px' : '2fr 60px 95px 95px 30px'}; gap:5px; margin-bottom:5px; align-items:center;">
-            <input type="text" value="${item.name}" onchange="updateQuoteItemName(${index}, this.value)" style="padding:6px; background:#1e1e1e; border:1px solid #444; color:#fff; border-radius:4px; font-size:12px; min-width:0;">
+            <div style="display:flex;flex-direction:column;gap:5px;min-width:0">
+              <input type="text" value="${quoteHtmlEscape(item.name)}" onchange="updateQuoteItemName(${index}, this.value)" placeholder="ชื่อสินค้า" style="padding:7px; background:#1e1e1e; border:1px solid #555; color:#fff; border-radius:4px; font-size:13px; min-width:0;">
+              <textarea rows="3" oninput="updateQuoteItemDescription(${index}, this.value)" placeholder="รายละเอียด / สเปกสินค้า เช่น CPU, RAM, SSD, GPU, หน้าจอ, OS, Software, สภาพสินค้า, ประกัน..." style="padding:8px;background:#171717;border:1px solid #444;color:#ddd;border-radius:4px;font-size:12px;min-width:0;width:100%;box-sizing:border-box;resize:vertical;line-height:1.5;">${quoteHtmlEscape(item.description || '')}</textarea>
+            </div>
             <input type="number" min="1" value="${item.qty}" onchange="updateQuoteItemQty(${index}, this.value)" style="padding:6px; background:#1e1e1e; border:1px solid #444; color:#fff; border-radius:4px; font-size:12px; text-align:center; width:100%; box-sizing:border-box;">
             <input type="number" min="0" value="${item.price}" onchange="updateQuoteItemPrice(${index}, this.value)" style="padding:6px; background:#1e1e1e; border:1px solid #444; color:#fff; border-radius:4px; font-size:12px; text-align:right; width:100%; box-sizing:border-box;">
             <div style="text-align:right; color:#fff;">${rowTotal.toLocaleString()}</div>
@@ -4226,7 +4232,7 @@ function processQuote(showItemPrices = true) {
         rowsHtml += `
             <tr style="border-bottom: 1px solid #ccc; page-break-inside: avoid;">
                 <td style="padding: 12px 8px; text-align: center; border-right: 1px solid #ccc;">${index + 1}</td>
-                <td style="padding: 12px 8px; border-right: 1px solid #ccc;">${item.name}</td>
+                <td style="padding: 12px 8px; border-right: 1px solid #ccc;"><div style="font-weight:bold;">${quoteHtmlEscape(item.name)}</div>${item.description ? `<div style="margin-top:5px;font-size:11px;line-height:1.45;white-space:pre-line;color:#333;">${quoteHtmlEscape(item.description)}</div>` : ''}</td>
                 <td style="padding: 12px 8px; text-align: center; border-right: 1px solid #ccc;">${item.qty}</td>
                 ${showItemPrices ? `<td style="padding: 12px 8px; text-align: right; border-right: 1px solid #ccc;">${Number(item.price || 0).toLocaleString()}</td><td style="padding: 12px 8px; text-align: right;">${rowTotal.toLocaleString()}</td>` : ''}
             </tr>
