@@ -1914,6 +1914,30 @@ async function confirmSale() {
     const snTxt=(it.serials||[]).filter(Boolean).join(', ');
     return `<tr><td style="font-size:11px">${it.id||''}</td><td>${it.name||''}${snTxt?`<div style="font-size:10px;margin-top:2px">S/N: ${snTxt}</div>`:''}</td><td style="text-align:right">${fmt(it.price||0)}</td><td style="text-align:right">${it.qty||1}</td><td style="text-align:right">${fmt((it.price||0)*(it.qty||1))}</td></tr>`;
   }).join('');
+  // Keep the receipt summary rows after rebuilding item rows for printing.
+  // Item unit prices remain the original prices; the discount is shown separately.
+  if (discountVal > 0 || depositDeduct > 0) {
+    let receiptSummary = `
+      <tr style="border-top:1px dashed #999">
+        <td colspan="4" style="text-align:right;font-weight:600">ยอดรวมก่อนหักส่วนลด/มัดจำ:</td>
+        <td style="text-align:right;font-weight:600">${fmt(subTotal)}</td>
+      </tr>`;
+    if (discountVal > 0) {
+      receiptSummary += `
+        <tr>
+          <td colspan="4" style="text-align:right;color:#b7791f;font-weight:600">ส่วนลดที่ได้รับ:</td>
+          <td style="text-align:right;color:#b7791f;font-weight:600">-${fmt(discountVal)}</td>
+        </tr>`;
+    }
+    if (depositDeduct > 0) {
+      receiptSummary += `
+        <tr>
+          <td colspan="4" style="text-align:right;font-weight:600">หักมัดจำที่ชำระแล้ว:</td>
+          <td style="text-align:right;font-weight:600">-${fmt(depositDeduct)}</td>
+        </tr>`;
+    }
+    document.getElementById('quote-body').innerHTML += receiptSummary;
+  }
   doPrint();
   cart=[]; updateCartBadge(); if(typeof resetDiscount==='function') resetDiscount(); if(typeof clearHistCache==='function') clearHistCache();
   document.getElementById('cust-name').value=''; document.getElementById('cust-phone').value=''; document.getElementById('cust-note').value='';
