@@ -869,18 +869,7 @@ body.print-slip { margin: 0 !important; padding: 0 !important; }
 <div class="toast" id="toast"></div>
 
 <script>
-const USERS = {
-  admin: { pass: 'admin123', role: 'admin', name: 'Admin' },
-  sale1: { pass: 'sale1', role: 'staff', name: 'พนักงาน 1' },
-  sale2: { pass: 'sale2', role: 'staff', name: 'พนักงาน 2' },
-  sale3: { pass: 'sale3', role: 'staff', name: 'พนักงาน 3' },
-  sale4: { pass: 'sale4', role: 'staff', name: 'พนักงาน 4' },
-  sale5: { pass: 'sale5', role: 'staff', name: 'พนักงาน 5' },
-  sale6: { pass: 'sale6', role: 'staff', name: 'พนักงาน 6' },
-  sale7: { pass: 'sale7', role: 'staff', name: 'พนักงาน 7' },
-  sale8: { pass: 'sale8', role: 'staff', name: 'พนักงาน 8' },
-  sale9: { pass: 'sale9', role: 'staff', name: 'พนักงาน 9' },
-};
+// Local username/password fallbacks removed in Security V2. Authentication is server-side only.
 
 const CATS = [{"id":"CAT01","name":"CPU"},{"id":"CAT02","name":"MAINBOARD"},{"id":"CAT03","name":"RAM"},{"id":"CAT04","name":"VGA"},{"id":"CAT05","name":"SSD_HDD"},{"id":"CAT06","name":"NOTEBOOK l AIO PC"},{"id":"CAT07","name":"MONITOR"},{"id":"CAT08","name":"PSU"},{"id":"CAT09","name":"CASE"},{"id":"CAT10","name":"SMARTPHONE"},{"id":"CAT11","name":"ACCESSORIES"},{"id":"CAT12","name":"PRINTER l หมึก"},{"id":"CAT13","name":"UPS"},{"id":"CAT14","name":"ADAPTER"},{"id":"CAT15","name":"MONITOR PART"},{"id":"CAT16","name":"CHAIR l DESK"},{"id":"CAT17","name":"NETWORK l CCTV"},{"id":"CAT18","name":"COOLING"},{"id":"CAT19","name":"MACBOOK"},{"id":"CAT20","name":"BNN เทคโนภาคฯ"},{"id":"CAT21","name":"ALPHA"}];
 
@@ -894,7 +883,67 @@ let currentProd = null;
 const fmt = n => n > 0 ? '฿' + n.toLocaleString('th-TH', {minimumFractionDigits:0,maximumFractionDigits:0}) : '-';
 
 const API_URL = 'https://script.google.com/macros/s/AKfycbyEBHBrMTNpAln2CWtqQ5YjCiOJ9Imkt9IilQ5YHvp1fxc69P24QPlieM5wTHNf5oUSWA/exec';
-const SCRIPT_URL = API_URL; // endpoint เดียวกัน ใช้ตัวแปรกลางตัวเดียว ป้องกันปัญหา URL ไม่ตรงกัน/มองไม่เห็นข้ามฟังก์ชัน
+const SCRIPT_URL = API_URL;
+
+// Security V2: all Apps Script API calls are POSTed and carry a server-issued session token.
+// This compatibility layer also converts legacy GET-style call sites without changing business workflows.
+const OVB_TOKEN_KEY = 'ovb_access_token';
+const OVB_NATIVE_FETCH = window.fetch.bind(window);
+function ovbClearPrivateCaches() {
+  ['ovb_session','ovb_sales','ovb_repairs','ovb_claims','ovb_products','products'].forEach(k => localStorage.removeItem(k));
+  sessionStorage.removeItem(OVB_TOKEN_KEY);
+}
+function ovbShowLoginAfterAuthFailure() {
+  if (window.__ovbAuthFailHandled) return;
+  window.__ovbAuthFailHandled = true;
+  try { if (typeof stopDiscPolling === 'function') stopDiscPolling(); } catch(e) {}
+  try { if (typeof adminPollTimer !== 'undefined' && adminPollTimer) { clearInterval(adminPollTimer); adminPollTimer = null; } } catch(e) {}
+  try { currentUser = null; } catch(e) {}
+  ovbClearPrivateCaches();
+  const login = document.getElementById('login-screen');
+  const app = document.getElementById('app');
+  if (login) login.style.display = 'flex';
+  if (app) app.style.display = 'none';
+  const err = document.getElementById('l-err');
+  if (err) { err.textContent = 'Session หมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่'; err.style.display = 'block'; }
+}
+if (!sessionStorage.getItem(OVB_TOKEN_KEY)) ovbClearPrivateCaches();
+window.fetch = async function(input, init) {
+  const rawUrl = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+  if (rawUrl && (rawUrl === API_URL || rawUrl.indexOf(API_URL + '?') === 0)) {
+    let payload = {};
+    const method = String((init && init.method) || 'GET').toUpperCase();
+    if (method === 'GET' || method === 'HEAD') {
+      const parsed = new URL(rawUrl, window.location.href);
+      parsed.searchParams.forEach((v, k) => { payload[k] = v; });
+    } else {
+      const body = init && init.body;
+      if (typeof body === 'string' && body.trim()) {
+        try { payload = JSON.parse(body); }
+        catch(e) { throw new Error('รูปแบบคำขอ API ไม่ถูกต้อง'); }
+      } else if (body instanceof URLSearchParams) {
+        body.forEach((v,k) => { payload[k] = v; });
+      }
+    }
+    const action = String(payload.action || '');
+    if (action !== 'login') {
+      const token = sessionStorage.getItem(OVB_TOKEN_KEY);
+      if (!token) {
+        ovbShowLoginAfterAuthFailure();
+        return new Response(JSON.stringify({ok:false,status:'error',code:'AUTH_REQUIRED',error:'กรุณาเข้าสู่ระบบใหม่'}), {status:401,headers:{'Content-Type':'application/json'}});
+      }
+      payload.token = token;
+    }
+    const response = await OVB_NATIVE_FETCH(API_URL, {method:'POST', body:JSON.stringify(payload)});
+    try {
+      const check = await response.clone().json();
+      if (check && (check.code === 'AUTH_REQUIRED' || check.code === 'SESSION_REVOKED')) ovbShowLoginAfterAuthFailure();
+    } catch(e) {}
+    return response;
+  }
+  return OVB_NATIVE_FETCH(input, init);
+};
+
 
 async function doLogin() {
   const u = document.getElementById('l-user').value.trim().toLowerCase();
@@ -902,89 +951,69 @@ async function doLogin() {
   const btn = document.querySelector('.btn-login');
   btn.textContent = 'กำลังตรวจสอบ...';
   btn.disabled = true;
+  document.getElementById('l-err').style.display = 'none';
   try {
     const data = await fetchWithRetry(API_URL + '?action=login&username=' + encodeURIComponent(u) + '&password=' + encodeURIComponent(p));
-    if (data.ok) {
-      currentUser = data.user;
-      localStorage.setItem('ovb_session', JSON.stringify(currentUser)); // 🔐 จำสถานะล็อกอินไว้ ไม่ต้อง login ใหม่ทุกครั้งที่ refresh
-      document.getElementById('login-screen').style.display = 'none';
-      document.getElementById('app').style.display = 'flex';
-      document.getElementById('app').style.flexDirection = 'column';
-      document.getElementById('user-name-display').textContent = currentUser.name;
-      if (currentUser.role === 'admin') {
-        document.querySelectorAll('.admin-only').forEach(el => el.style.display = 'block');
-      }
-      // สิทธิ์ดูรายงาน แยกจาก role admin — เปิดให้ทั้ง admin จริง และ staff ที่ได้รับอนุญาตเฉพาะ (CanViewReport)
-      if (currentUser.role === 'admin' || currentUser.canViewReport) {
-        document.getElementById('tab-report').style.display = 'inline-block';
-      }
-      initApp();
-    } else {
-      document.getElementById('l-err').style.display = 'block';
-    }
+    if (!data || !data.ok || !data.token || !data.user) throw new Error((data && data.error) || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    sessionStorage.setItem(OVB_TOKEN_KEY, data.token);
+    window.__ovbAuthFailHandled = false;
+    currentUser = data.user;
+    ovbShowAuthenticatedApp();
   } catch(e) {
-    // Fallback to local users if API fails
-    if (USERS[u] && USERS[u].pass === p) {
-      currentUser = { username: u, ...USERS[u] };
-      localStorage.setItem('ovb_session', JSON.stringify(currentUser)); // 🔐 จำสถานะล็อกอินไว้ (โหมด offline fallback)
-      document.getElementById('login-screen').style.display = 'none';
-      document.getElementById('app').style.display = 'flex';
-      document.getElementById('app').style.flexDirection = 'column';
-      document.getElementById('user-name-display').textContent = currentUser.name;
-      if (currentUser.role === 'admin') {
-        document.querySelectorAll('.admin-only').forEach(el => el.style.display = 'block');
-      }
-      // สิทธิ์ดูรายงาน แยกจาก role admin — เปิดให้ทั้ง admin จริง และ staff ที่ได้รับอนุญาตเฉพาะ (CanViewReport)
-      if (currentUser.role === 'admin' || currentUser.canViewReport) {
-        document.getElementById('tab-report').style.display = 'inline-block';
-      }
-      initApp();
-    } else {
-      document.getElementById('l-err').style.display = 'block';
-    }
+    sessionStorage.removeItem(OVB_TOKEN_KEY);
+    document.getElementById('l-err').textContent = e.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่';
+    document.getElementById('l-err').style.display = 'block';
+  } finally {
+    btn.textContent = 'เข้าสู่ระบบ';
+    btn.disabled = false;
   }
-  btn.textContent = 'เข้าสู่ระบบ';
-  btn.disabled = false;
+}
+function ovbShowAuthenticatedApp() {
+  if (!currentUser || !currentUser.username) throw new Error('ข้อมูลผู้ใช้จาก Server ไม่ถูกต้อง');
+  const login = document.getElementById('login-screen');
+  const app = document.getElementById('app');
+  if (login) login.style.display = 'none';
+  if (app) { app.style.display = 'flex'; app.style.flexDirection = 'column'; }
+  const name = document.getElementById('user-name-display');
+  if (name) name.textContent = currentUser.name || currentUser.username;
+  document.querySelectorAll('.admin-only').forEach(el => el.style.display = currentUser.role === 'admin' ? 'block' : 'none');
+  const report = document.getElementById('tab-report');
+  if (report) report.style.display = (currentUser.role === 'admin' || currentUser.canViewReport) ? 'inline-block' : 'none';
+
+  initApp();
 }
 document.getElementById('l-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 document.getElementById('l-user').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
-function doLogout() {
-  stopDiscPolling();
+async function doLogout() {
+  const token = sessionStorage.getItem(OVB_TOKEN_KEY);
+  try { if (token) await fetch(SCRIPT_URL, {method:'POST', body:JSON.stringify({action:'logout'})}); } catch(e) {}
+  try { stopDiscPolling(); } catch(e) {}
   if (adminPollTimer) { clearInterval(adminPollTimer); adminPollTimer = null; }
   currentUser = null; cart = [];
-  localStorage.removeItem('ovb_session'); // 🔐 ล้างสถานะล็อกอินตอนออกจากระบบจริงๆ
+  window.__ovbAuthFailHandled = false;
+  ovbClearPrivateCaches();
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('app').style.display = 'none';
   document.getElementById('l-user').value = '';
   document.getElementById('l-pass').value = '';
+  document.getElementById('l-err').textContent = '';
   document.getElementById('l-err').style.display = 'none';
 }
 
-// 🔐 คืนสถานะล็อกอินไว้เมื่อ refresh หน้า (จนกว่าจะกด "ออก" จริงๆ)
-// หมายเหตุ: ต้องรอให้ทั้งหน้าโหลดเสร็จก่อน (window.onload) ห้ามเรียกทันทีตรงนี้
-// เพราะตัวแปรอย่าง PRODUCTS ยังถูกประกาศ (let) อยู่ด้านล่างของไฟล์ ยังเข้าถึงไม่ได้ ณ จุดนี้
-// ถ้าเรียกทันที initApp()/filterProducts() จะพังเงียบๆ (error โดน catch กลืนไป) ทำให้สินค้าไม่ขึ้นหลัง refresh
-window.addEventListener('load', function restoreSession() {
+// Restore only a server-issued token held in this browser tab; never trust a role cached in localStorage.
+window.addEventListener('load', async function restoreSession() {
+  const token = sessionStorage.getItem(OVB_TOKEN_KEY);
+  if (!token) return;
   try {
-    const saved = localStorage.getItem('ovb_session');
-    if (!saved) return;
-    const user = JSON.parse(saved);
-    if (!user || !user.username) return;
-    currentUser = user;
-    document.getElementById('login-screen').style.display = 'none';
-    document.getElementById('app').style.display = 'flex';
-    document.getElementById('app').style.flexDirection = 'column';
-    document.getElementById('user-name-display').textContent = currentUser.name;
-    if (currentUser.role === 'admin') {
-      document.querySelectorAll('.admin-only').forEach(el => el.style.display = 'block');
-    }
-    // สิทธิ์ดูรายงาน แยกจาก role admin — เปิดให้ทั้ง admin จริง และ staff ที่ได้รับอนุญาตเฉพาะ (CanViewReport)
-    if (currentUser.role === 'admin' || currentUser.canViewReport) {
-      document.getElementById('tab-report').style.display = 'inline-block';
-    }
-    initApp();
-  } catch(e) { console.error('restoreSession error:', e); /* ถ้า parse ไม่ได้ ปล่อยให้เข้าหน้า login ตามปกติ */ }
+    const data = await fetchWithRetry(API_URL + '?action=validateSession');
+    if (!data || !data.ok || !data.user) throw new Error('Session หมดอายุ');
+    currentUser = data.user;
+    ovbShowAuthenticatedApp();
+  } catch(e) {
+    ovbShowLoginAfterAuthFailure();
+    console.warn('Session restore rejected:', e.message);
+  }
 });
 
 function initApp() {
@@ -1997,7 +2026,7 @@ async function renderReport() {
     const _cur = _selEl.value;
     _selEl.innerHTML = '<option value="">ทุกคน</option>';
     _sellers.forEach(u => {
-      const name = (typeof USERS !== 'undefined' && USERS[u]?.name) ? USERS[u].name : u;
+      const name = (allSales.find(x => x.seller === u)?.sellerName) || u;
       _selEl.innerHTML += `<option value="${u}">${name}</option>`;
     });
     if (_cur) _selEl.value = _cur;
