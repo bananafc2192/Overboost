@@ -10,8 +10,6 @@ on:
       - ".github/workflows/security-v2-validation.yml"
       - "backend/**"
       - "docs/**"
-      - "backend/**"
-      - "docs/**"
   pull_request:
     branches:
       - main
