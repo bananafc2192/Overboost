@@ -7,7 +7,7 @@
 // Set Script Properties in the TEST Apps Script project:
 //   OVB_ENVIRONMENT = TEST
 //   OVB_TEST_SHEET_ID = <ID of the copied test spreadsheet>
-const OVB_PRODUCTION_SHEET_ID_BLOCKLIST_ = []; // Keep production IDs out of source control; configure the block value in Script Properties.
+const OVB_PRODUCTION_SHEET_ID_BLOCKLIST_ = [];
 
 function getSpreadsheet() {
   var props = PropertiesService.getScriptProperties();
@@ -20,9 +20,7 @@ function getSpreadsheet() {
   if (!sheetId) {
     throw new Error('STAGING_ONLY: Set OVB_TEST_SHEET_ID to the copied test spreadsheet ID.');
   }
-  if (!productionSheetId) {
-    throw new Error('STAGING_ONLY: Set OVB_PRODUCTION_SHEET_ID_BLOCK to the live spreadsheet ID before testing.');
-  }
+  if (!productionSheetId) throw new Error('STAGING_ONLY: Set OVB_PRODUCTION_SHEET_ID_BLOCK in Script Properties.');
   if (sheetId === productionSheetId || OVB_PRODUCTION_SHEET_ID_BLOCKLIST_.indexOf(sheetId) >= 0) {
     throw new Error('BLOCKED: Production spreadsheet ID is not allowed in the staging build.');
   }
@@ -1002,3 +1000,64 @@ function doPost(e) {
     }
 
     // 6b. ✅ จบงานซ่อม (แค่ทำเครื่องหมาย ไม่ลบข้อมูล)
+    if (action === "completeRepair") {
+      var sheetRepairDone = ss.getSheetByName("Repairs");
+      if (!sheetRepairDone) return jsonResponse({"status": "error", "message": "Repairs sheet not found"});
+      var repDoneRows = sheetRepairDone.getDataRange().getValues();
+      var targetRepDoneRow = -1;
+      for (var rdi = 1; rdi < repDoneRows.length; rdi++) {
+        if (String(repDoneRows[rdi][0]) === String(data.id)) { if (auth.role !== 'admin' && String(repDoneRows[rdi][11] || '') !== String(auth.name)) return jsonResponse({status:'error',message:'ไม่มีสิทธิ์ปิดงานซ่อมของพนักงานคนอื่น'}); targetRepDoneRow = rdi + 1; break; }
+      }
+      if (targetRepDoneRow === -1) return jsonResponse({"status": "error", "message": "ไม่พบรายการซ่อมนี้"});
+      sheetRepairDone.getRange(targetRepDoneRow, 13).setValue('จบงานแล้ว');
+      return jsonResponse({"status": "success"});
+    }
+
+    // 6c. ✅ จบงานเคลม (แค่ทำเครื่องหมาย ไม่ลบข้อมูล)
+    if (action === "completeClaim") {
+      var sheetClaimDone = ss.getSheetByName("Claims");
+      if (!sheetClaimDone) return jsonResponse({"status": "error", "message": "Claims sheet not found"});
+      var claimDoneRows = sheetClaimDone.getDataRange().getValues();
+      var targetClaimDoneRow = -1;
+      for (var cdi = 1; cdi < claimDoneRows.length; cdi++) {
+        if (String(claimDoneRows[cdi][0]) === String(data.id)) { if (auth.role !== 'admin' && String(claimDoneRows[cdi][9] || '') !== String(auth.name)) return jsonResponse({status:'error',message:'ไม่มีสิทธิ์ปิดงานเคลมของพนักงานคนอื่น'}); targetClaimDoneRow = cdi + 1; break; }
+      }
+      if (targetClaimDoneRow === -1) return jsonResponse({"status": "error", "message": "ไม่พบรายการเคลมนี้"});
+      sheetClaimDone.getRange(targetClaimDoneRow, 11).setValue('จบงานแล้ว');
+      return jsonResponse({"status": "success"});
+    }
+
+    // 7. ✅ ปิดบิลมัดจำ (ลูกค้ามารับของ/ตัดขายจริงแล้ว) - อัปเดตสถานะเป็น "รับของแล้ว"
+    if (action === "completeDeposit") {
+      var sheetDep = ss.getSheetByName("Deposits");
+      if (!sheetDep) return jsonResponse({"status": "error", "message": "Deposits sheet not found"});
+
+      var depRows = sheetDep.getDataRange().getValues();
+      var depHeaders = depRows[0];
+      var depIdCol = depHeaders.indexOf('รหัสบิล');
+      var depStatusCol = depHeaders.indexOf('สถานะ');
+      var targetDepRow = -1;
+      for (var di = 1; di < depRows.length; di++) {
+        if (String(depRows[di][depIdCol]) === String(data.id)) { if (auth.role !== 'admin' && String(depRows[di][8] || '') !== String(auth.name)) return jsonResponse({status:'error',message:'ไม่มีสิทธิ์ปิดบิลมัดจำของพนักงานคนอื่น'}); targetDepRow = di + 1; break; }
+      }
+      if (targetDepRow === -1) return jsonResponse({"status": "error", "message": "ไม่พบบิลมัดจำนี้"});
+
+      sheetDep.getRange(targetDepRow, depStatusCol + 1).setValue('รับของแล้ว');
+
+      // เก็บเลขบิลขายที่เชื่อมไว้ ถ้ามีคอลัมน์ "บิลขายอ้างอิง" อยู่แล้ว (ถ้าไม่มีคอลัมน์นี้จะข้ามไปเฉยๆ ไม่ error)
+      var depSaleRefCol = depHeaders.indexOf('บิลขายอ้างอิง');
+      if (depSaleRefCol >= 0 && data.linkedSaleId) {
+        sheetDep.getRange(targetDepRow, depSaleRefCol + 1).setValue(String(data.linkedSaleId));
+      }
+      return jsonResponse({"status": "success"});
+    }
+
+  } catch (error) {
+    return jsonResponse({"status": "error", "message": 'คำขอไม่สำเร็จ กรุณาตรวจสอบข้อมูลหรือแจ้งผู้ดูแลระบบ' });
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
