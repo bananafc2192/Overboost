@@ -8,6 +8,8 @@ on:
       - "index.html"
       - "index-mobile.html"
       - ".github/workflows/security-v2-validation.yml"
+      - "backend/**"
+      - "docs/**"
   pull_request:
     branches:
       - main
@@ -65,6 +67,15 @@ jobs:
           grep -q "payload.sessionToken = token" index-mobile.html
           ! grep -q "payload.token = token" index.html
           ! grep -q "payload.token = token" index-mobile.html
+
+      - name: Check Apps Script backend syntax and staging safeguards
+        shell: bash
+        run: |
+          node --check < backend/Code-Security-V2-STAGING.gs
+          grep -q "OVB_ENVIRONMENT" backend/Code-Security-V2-STAGING.gs
+          grep -q "OVB_TEST_SHEET_ID" backend/Code-Security-V2-STAGING.gs
+          grep -q "OVB_PRODUCTION_SHEET_ID_BLOCK" backend/Code-Security-V2-STAGING.gs
+          ! grep -q "1ovZLptH7GNZZp65xyRONMqfqfoLBWyXHyfFIlLb4Zq4" backend/Code-Security-V2-STAGING.gs
 
       - name: Check whitespace errors
         run: git diff --check
