@@ -934,12 +934,12 @@ window.fetch = async function(input, init) {
         ovbShowLoginAfterAuthFailure();
         return new Response(JSON.stringify({ok:false,status:'error',code:'AUTH_REQUIRED',error:'กรุณาเข้าสู่ระบบใหม่'}), {status:401,headers:{'Content-Type':'application/json'}});
       }
-      payload.token = token;
+      payload.sessionToken = token;
     }
     const response = await OVB_NATIVE_FETCH(API_URL, {method:'POST', body:JSON.stringify(payload)});
     try {
       const check = await response.clone().json();
-      if (check && (check.code === 'AUTH_REQUIRED' || check.code === 'SESSION_REVOKED')) ovbShowLoginAfterAuthFailure();
+      if (check && (check.code === 'AUTH_REQUIRED' || check.code === 'SESSION_REVOKED' || check.error === 'UNAUTHORIZED_OR_SESSION_EXPIRED' || check.error === 'SESSION_REVOKED')) ovbShowLoginAfterAuthFailure();
     } catch(e) {}
     return response;
   }
