@@ -1,0 +1,66 @@
+name: Overboost Security V2 validation
+
+on:
+  push:
+    branches:
+      - security-v2
+    paths:
+      - "index.html"
+      - "index-mobile.html"
+      - ".github/workflows/security-v2-validation.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "index.html"
+      - "index-mobile.html"
+      - ".github/workflows/security-v2-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check all inline JavaScript blocks
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          for name in ("index.html", "index-mobile.html"):
+              source = Path(name).read_text(encoding="utf-8")
+              scripts = re.findall(r"<script\\b[^>]*>(.*?)</script\\s*>", source, flags=re.I | re.S)
+              checked = 0
+              for i, script in enumerate(scripts):
+                  if not script.strip():
+                      continue
+                  with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as f:
+                      f.write(script)
+                      temp_path = f.name
+                  subprocess.run(["node", "--check", temp_path], check=True)
+                  checked += 1
+              print(f"{name}: {checked} inline script blocks passed")
+          PY
+
+      - name: Verify API URL cannot point to Production by default
+        run: |
+          grep -q "STAGING_URL_REQUIRED.invalid" index.html
+          grep -q "STAGING_URL_REQUIRED.invalid" index-mobile.html
+          ! grep -q "AKfycbyEBHBrMTNpAln2CWtqQ5YjCiOJ9Imkt9IilQ5YHvp1fxc69P24QPlieM5wTHNf5oUSWA" index.html
+          ! grep -q "AKfycbyEBHBrMTNpAln2CWtqQ5YjCiOJ9Imkt9IilQ5YHvp1fxc69P24QPlieM5wTHNf5oUSWA" index-mobile.html
+
+      - name: Check whitespace errors
+        run: git diff --check
