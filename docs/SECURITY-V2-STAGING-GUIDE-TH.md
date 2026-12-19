@@ -3,8 +3,8 @@
 ชุดนี้จัดไว้สำหรับทดสอบเท่านั้น ยังไม่ใช่แพ็กเกจ Production และไม่ได้เปลี่ยนระบบที่พนักงานใช้อยู่
 
 ## สิ่งที่แพ็กเกจนี้ป้องกันไว้
-- Code.gs จะไม่ทำงานจนกว่าจะตั้ง `OVB_ENVIRONMENT=TEST` และ `OVB_TEST_SHEET_ID` ใน Script Properties
-- Code.gs จะปฏิเสธ Spreadsheet ID ของ Production ที่ฝังอยู่ในระบบเดิมโดยตรง
+- Backend จะไม่ทำงานจนกว่าจะตั้ง `OVB_ENVIRONMENT=TEST`, `OVB_TEST_SHEET_ID` และ `OVB_PRODUCTION_SHEET_ID_BLOCK` ใน Script Properties
+- Backend จะปฏิเสธการใช้ Spreadsheet ID ของ Production โดยเทียบกับค่าที่เก็บส่วนตัวใน Script Properties (ไม่ฝัง Production ID ใน GitHub)
 - หน้า Desktop/Mobile ไม่มี URL ของ Production แล้ว ต้องใส่ URL จาก Test Deployment เท่านั้น
 - API ทุกคำสั่งยกเว้น Login ต้องมี Session Token ที่ Server ออกให้
 - รหัสผ่านย้ายเป็น Salted HMAC-SHA256 และเก็บค่า Pepper ใน Script Properties
@@ -20,11 +20,10 @@
 
 ### 2) สร้าง Apps Script TEST แยก
 1. เปิด `https://script.google.com/` แล้วสร้าง New project ชื่อ `Overboost TEST API`
-2. วาง `Code.gs` จากแพ็กเกจนี้ลงในโปรเจกต์ใหม่ทั้งหมด
+2. วางไฟล์ `backend/Code-Security-V2-STAGING.gs` จาก Branch นี้ลงในโปรเจกต์ใหม่ทั้งหมด แล้วตั้งชื่อไฟล์เป็น `Code.gs`
 3. เปิด Project Settings > Script Properties แล้วเพิ่ม:
    - `OVB_ENVIRONMENT` = `TEST`
    - `OVB_TEST_SHEET_ID` = Spreadsheet ID ของ `Overboost TEST`
-  - `OVB_PRODUCTION_SHEET_ID_BLOCK` = Spreadsheet ID ของชีต Production เดิม (เก็บไว้ใน Script Properties เท่านั้น)
    - `OVB_PRODUCTION_SHEET_ID_BLOCK` = Spreadsheet ID ของชีต Production เดิม (นำมาจาก `SHEET_ID` ใน Apps Script เดิม; ใส่ใน Script Properties เท่านั้น ห้ามใส่ใน GitHub)
 4. กลับ Editor เลือก `migrateUserPasswordsToHash` แล้ว Run และอนุญาตสิทธิ์
 5. ตรวจ Execution log ว่า `ok: true` และตรวจชีต Users ว่าคอลัมน์ `PasswordHash`, `PasswordSalt`, `Active` ถูกสร้าง และช่อง `Password` ของบัญชีทดสอบว่าง
@@ -38,7 +37,7 @@
 
 ### 4) ต่อหน้าเว็บทดลองแบบไม่อัป GitHub
 1. ในโฟลเดอร์ `Overboost-main` เปิดทั้ง `index.html` และ `index-mobile.html` ด้วย Text Editor
-2. ค้นหา `PASTE_TEST_WEB_APP_URL_HERE` แล้วแทนที่ด้วย URL `/exec` ของ TEST API ในทั้งสองไฟล์
+2. ค้นหา `STAGING_URL_REQUIRED.invalid` ใน `API_URL` แล้วแทนที่ URL placeholder ด้วย URL `/exec` ของ TEST API ในทั้งสองไฟล์
 3. เปิด Terminal/Command Prompt ในโฟลเดอร์ `Overboost-main` แล้วรัน `python -m http.server 8000`
 4. เปิด `http://localhost:8000/index.html` เพื่อทดสอบ Desktop
 5. สำหรับ Mobile ใช้ `http://localhost:8000/index-mobile.html` หรือ DevTools Device Mode
