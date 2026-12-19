@@ -1030,6 +1030,60 @@ const fmt = n => n > 0 ? '฿' + n.toLocaleString('th-TH', {minimumFractionDigit
 const API_URL = 'https://script.google.com/macros/s/AKfycbyEBHBrMTNpAln2CWtqQ5YjCiOJ9Imkt9IilQ5YHvp1fxc69P24QPlieM5wTHNf5oUSWA/exec';
 const SCRIPT_URL = API_URL; // endpoint เดียวกัน ใช้ตัวแปรกลางตัวเดียว ป้องกันปัญหา URL ไม่ตรงกัน/มองไม่เห็นข้ามฟังก์ชัน
 
+// ===== API COMPATIBILITY LAYER: legacy GET calls -> authenticated POST =====
+// Existing UI functions can keep calling API_URL + '?action=...'. This adapter
+// converts those calls into POST requests and attaches the server session token.
+const OVB_NATIVE_FETCH = window.fetch.bind(window);
+function ovbStoredSessionToken_() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('ovb_session') || 'null');
+    return saved && saved.token ? String(saved.token) : '';
+  } catch (e) { return ''; }
+}
+window.fetch = function(input, init) {
+  const rawUrl = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+  let parsedUrl;
+  try { parsedUrl = new URL(rawUrl, window.location.href); }
+  catch (e) { return OVB_NATIVE_FETCH(input, init); }
+  const endpoint = new URL(API_URL);
+  if (parsedUrl.origin !== endpoint.origin || parsedUrl.pathname !== endpoint.pathname) {
+    return OVB_NATIVE_FETCH(input, init);
+  }
+
+  const options = Object.assign({}, init || {});
+  const method = String(options.method || (input && input.method) || 'GET').toUpperCase();
+  const payload = {};
+
+  if (method === 'GET' || method === 'HEAD') {
+    parsedUrl.searchParams.forEach((value, key) => { payload[key] = value; });
+  } else {
+    if (typeof options.body === 'string') {
+      try { Object.assign(payload, JSON.parse(options.body)); }
+      catch (e) { payload.rawBody = options.body; }
+    } else if (options.body instanceof URLSearchParams) {
+      options.body.forEach((value, key) => { payload[key] = value; });
+    } else if (options.body && typeof options.body === 'object') {
+      Object.assign(payload, options.body);
+    }
+    parsedUrl.searchParams.forEach((value, key) => { if (!(key in payload)) payload[key] = value; });
+  }
+
+  const action = String(payload.action || '');
+  if (action && action !== 'login' && action !== 'ping' && !payload.token) {
+    payload.token = ovbStoredSessionToken_();
+  }
+  if (action === 'validateSession' && !payload.token) {
+    payload.token = ovbStoredSessionToken_();
+  }
+
+  options.method = 'POST';
+  options.body = JSON.stringify(payload);
+  // Keep this a simple cross-origin request (no JSON content-type preflight).
+  options.headers = { 'Content-Type': 'text/plain;charset=UTF-8' };
+  return OVB_NATIVE_FETCH(API_URL, options);
+};
+// ===== END API COMPATIBILITY LAYER =====
+
 async function doLogin() {
   const u = document.getElementById('l-user').value.trim().toLowerCase();
   const p = document.getElementById('l-pass').value;
@@ -1039,8 +1093,8 @@ async function doLogin() {
   try {
     const data = await fetchWithRetry(API_URL + '?action=login&username=' + encodeURIComponent(u) + '&password=' + encodeURIComponent(p));
     if (data.ok) {
-      currentUser = data.user;
-      localStorage.setItem('ovb_session', JSON.stringify(currentUser)); // 🔐 จำสถานะล็อกอินไว้ ไม่ต้อง login ใหม่ทุกครั้งที่ refresh
+      currentUser = Object.assign({}, data.user, { token: data.token });
+      localStorage.setItem('ovb_session', JSON.stringify(currentUser)); // 🔐 เก็บข้อมูลผู้ใช้และ Server Session Token
       document.getElementById('login-screen').style.display = 'none';
       document.getElementById('app').style.display = 'flex';
       document.getElementById('app').style.flexDirection = 'column';
@@ -1088,6 +1142,9 @@ document.getElementById('l-user').addEventListener('keydown', e => { if (e.key =
 function doLogout() {
   stopDiscPolling();
   if (adminPollTimer) { clearInterval(adminPollTimer); adminPollTimer = null; }
+  if (currentUser && currentUser.token) {
+    fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'logout', token: currentUser.token }) }).catch(() => {});
+  }
   currentUser = null; cart = [];
   localStorage.removeItem('ovb_session'); // 🔐 ล้างสถานะล็อกอินตอนออกจากระบบจริงๆ
   closeMobileMenu();
@@ -1103,13 +1160,23 @@ function doLogout() {
 // หมายเหตุ: ต้องรอให้ทั้งหน้าโหลดเสร็จก่อน (window.onload) ห้ามเรียกทันทีตรงนี้
 // เพราะตัวแปรอย่าง PRODUCTS ยังถูกประกาศ (let) อยู่ด้านล่างของไฟล์ ยังเข้าถึงไม่ได้ ณ จุดนี้
 // ถ้าเรียกทันที initApp()/filterProducts() จะพังเงียบๆ (error โดน catch กลืนไป) ทำให้สินค้าไม่ขึ้นหลัง refresh
-window.addEventListener('load', function restoreSession() {
+window.addEventListener('load', async function restoreSession() {
   try {
     const saved = localStorage.getItem('ovb_session');
     if (!saved) return;
-    const user = JSON.parse(saved);
-    if (!user || !user.username) return;
-    currentUser = user;
+    const cachedUser = JSON.parse(saved);
+    if (!cachedUser || !cachedUser.username) return;
+    if (!cachedUser.token) {
+      localStorage.removeItem('ovb_session');
+      return; // Session แบบเก่าที่ไม่มี server token ต้องเข้าสู่ระบบใหม่
+    }
+    const validation = await fetchWithRetry(API_URL + '?action=validateSession');
+    if (!validation || !validation.ok || !validation.user) {
+      localStorage.removeItem('ovb_session');
+      return;
+    }
+    currentUser = Object.assign({}, validation.user, { token: cachedUser.token });
+    localStorage.setItem('ovb_session', JSON.stringify(currentUser));
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').style.display = 'flex';
     document.getElementById('app').style.flexDirection = 'column';
@@ -1117,13 +1184,12 @@ window.addEventListener('load', function restoreSession() {
     if (currentUser.role === 'admin') {
       document.querySelectorAll('.admin-only').forEach(el => el.style.display = 'block');
     }
-    // สิทธิ์ดูรายงาน แยกจาก role admin — เปิดให้ทั้ง admin จริง และ staff ที่ได้รับอนุญาตเฉพาะ (CanViewReport)
     if (currentUser.role === 'admin' || currentUser.canViewReport) {
       document.getElementById('tab-report').style.display = 'inline-block';
     }
     syncMobilePermissions();
     initApp();
-  } catch(e) { console.error('restoreSession error:', e); /* ถ้า parse ไม่ได้ ปล่อยให้เข้าหน้า login ตามปกติ */ }
+  } catch(e) { console.error('restoreSession error:', e); }
 });
 
 function initApp() {
