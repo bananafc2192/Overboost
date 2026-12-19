@@ -61,6 +61,10 @@ jobs:
           grep -q "STAGING_URL_REQUIRED.invalid" index-mobile.html
           ! grep -q "AKfycbyEBHBrMTNpAln2CWtqQ5YjCiOJ9Imkt9IilQ5YHvp1fxc69P24QPlieM5wTHNf5oUSWA" index.html
           ! grep -q "AKfycbyEBHBrMTNpAln2CWtqQ5YjCiOJ9Imkt9IilQ5YHvp1fxc69P24QPlieM5wTHNf5oUSWA" index-mobile.html
+          grep -q "payload.sessionToken = token" index.html
+          grep -q "payload.sessionToken = token" index-mobile.html
+          ! grep -q "payload.token = token" index.html
+          ! grep -q "payload.token = token" index-mobile.html
 
       - name: Check whitespace errors
         run: git diff --check
