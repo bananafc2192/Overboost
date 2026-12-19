@@ -1016,12 +1016,13 @@ let currentProd = null;
 
 const fmt = n => n > 0 ? '฿' + n.toLocaleString('th-TH', {minimumFractionDigits:0,maximumFractionDigits:0}) : '-';
 
-const API_URL = 'https://script.google.com/macros/s/AKfycbyEBHBrMTNpAln2CWtqQ5YjCiOJ9Imkt9IilQ5YHvp1fxc69P24QPlieM5wTHNf5oUSWA/exec';
+const API_URL = 'https://STAGING_URL_REQUIRED.invalid/exec'; // SECURITY LOCK: prevents this branch from calling the live database before TEST deployment
 const SCRIPT_URL = API_URL;
 
 // Security V2: all Apps Script API calls are POSTed and carry a server-issued session token.
 // This compatibility layer also converts legacy GET-style call sites without changing business workflows.
 const OVB_TOKEN_KEY = 'ovb_access_token';
+const OVB_API_CONFIGURED = /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(API_URL);
 const OVB_NATIVE_FETCH = window.fetch.bind(window);
 function ovbClearPrivateCaches() {
   ['ovb_session','ovb_sales','ovb_repairs','ovb_claims','ovb_products','products'].forEach(k => localStorage.removeItem(k));
@@ -1045,6 +1046,7 @@ if (!sessionStorage.getItem(OVB_TOKEN_KEY)) ovbClearPrivateCaches();
 window.fetch = async function(input, init) {
   const rawUrl = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
   if (rawUrl && (rawUrl === API_URL || rawUrl.indexOf(API_URL + '?') === 0)) {
+    if (!OVB_API_CONFIGURED) return new Response(JSON.stringify({ok:false,code:'API_NOT_CONFIGURED',error:'Security V2 TEST API ยังไม่ได้กำหนดค่า'}), {status:503,headers:{'Content-Type':'application/json'}});
     let payload = {};
     const method = String((init && init.method) || 'GET').toUpperCase();
     if (method === 'GET' || method === 'HEAD') {
@@ -1080,6 +1082,11 @@ window.fetch = async function(input, init) {
 
 
 async function doLogin() {
+  if (!OVB_API_CONFIGURED) {
+    const errorEl = document.getElementById('l-err');
+    if (errorEl) { errorEl.textContent = 'Security V2 TEST API ยังไม่ได้เชื่อมต่อ — ระบบ Production ไม่ได้รับผลกระทบ'; errorEl.style.display = 'block'; }
+    return;
+  }
   const u = document.getElementById('l-user').value.trim().toLowerCase();
   const p = document.getElementById('l-pass').value;
   const btn = document.querySelector('.btn-login');
