@@ -1,0 +1,60 @@
+name: Apply and validate Overboost Security V2
+
+on:
+  push:
+    branches:
+      - security-v2
+    paths:
+      - tools/security-v2-run.marker
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch-and-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout security branch
+        uses: actions/checkout@v4
+        with:
+          ref: security-v2
+          fetch-depth: 0
+
+      - name: Apply Security V2 changes to Desktop and Mobile
+        run: python3 tools/apply_security_v2.py
+
+      - name: Validate inline browser JavaScript
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          for filename in ("index.html", "index-mobile.html"):
+              html = Path(filename).read_text(encoding="utf-8")
+              scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", html, flags=re.I | re.S)
+              count = 0
+              for index, source in enumerate(scripts):
+                  if not source.strip():
+                      continue
+                  temp = Path("/tmp") / f"{filename.replace('.', '_')}_{index}.js"
+                  temp.write_text(source, encoding="utf-8")
+                  subprocess.run(["node", "--check", str(temp)], check=True)
+                  count += 1
+              print(f"{filename}: {count} inline scripts passed")
+          PY
+
+      - name: Check patch formatting
+        run: git diff --check
+
+      - name: Commit patched frontend files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- index.html index-mobile.html; then
+            git add index.html index-mobile.html
+            git commit -m "Add server-session security to Overboost frontend"
+            git push origin HEAD:security-v2
+          else
+            echo "Frontend already patched; nothing to commit."
+          fi
