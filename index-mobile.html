@@ -657,6 +657,38 @@ body.print-slip { margin: 0 !important; padding: 0 !important; }
 }
 
 </style>
+<style>
+/* ===== ตารางใบเสร็จขาย ===== */
+.rc-table td { vertical-align: top; }
+.rc-table .rc-no { width: 1%; }
+.rc-table .rc-qty, .rc-table .rc-price, .rc-table .rc-total { text-align: right; white-space: nowrap; }
+.rc-name { font-weight: 600; overflow-wrap: anywhere; }
+.rc-code { font-size: 11px; opacity: .7; }
+.rc-sn-box { margin-top: 7px; }
+.rc-sn { font-family: 'Courier New', monospace; font-size: 13px; letter-spacing: .5px; word-break: break-all; }
+.rc-unit { display: none; }
+@media print {
+  .rc-table tr { break-inside: avoid; }
+  body.print-slip .rc-table, body.print-slip .rc-table tr { background: #fff !important; }
+  body.print-slip .rc-table td { color: #000 !important; }
+  body.print-slip .rc-table, body.print-slip .rc-table tbody, body.print-slip .rc-table tfoot { display: block !important; width: 100% !important; }
+  body.print-slip .rc-table thead { display: none !important; }
+  body.print-slip .rc-table tr { display: flex !important; justify-content: space-between; gap: 6px; }
+  body.print-slip .rc-table td { display: block !important; border: none !important; padding: 0 !important; }
+  body.print-slip .rc-table tbody tr, body.print-slip .rc-table tfoot tr { padding: 5px 1mm !important; }
+  body.print-slip .rc-table tr.rc-item { display: grid !important; grid-template-columns: 5mm 1fr auto; column-gap: 0; border-bottom: 1px dashed #000 !important; }
+  body.print-slip .rc-table tbody tr:first-child { border-top: 1px solid #000; }
+  body.print-slip .rc-item .rc-no { grid-area: 1 / 1; }
+  body.print-slip .rc-item .rc-desc { grid-area: 1 / 2 / 2 / 4; min-width: 0; }
+  body.print-slip .rc-item .rc-qty { grid-area: 2 / 2; text-align: left; margin-top: 4px; }
+  body.print-slip .rc-item .rc-total { grid-area: 2 / 3; margin-top: 4px; font-weight: bold !important; }
+  body.print-slip .rc-item .rc-price { display: none !important; }
+  body.print-slip .rc-unit { display: inline; }
+  body.print-slip .rc-name { font-size: 12px !important; }
+  body.print-slip .rc-code { font-size: 9px !important; opacity: 1; }
+  body.print-slip .rc-sn, body.print-slip .rc-sn b { font-size: 12px !important; letter-spacing: 0; }
+}
+</style>
 </head>
 <body>
 
@@ -806,11 +838,11 @@ body.print-slip { margin: 0 !important; padding: 0 !important; }
       <div style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px;text-align:center;margin-bottom:12px;font-weight:700;font-size:16px;letter-spacing:1px">
         ใบเสร็จรับเงิน
       </div>
-      <table class="quote-table">
+      <table class="quote-table rc-table">
         <thead>
           <tr>
-            <th>รหัส</th><th>สินค้า</th><th style="text-align:right">ราคา/ชิ้น</th>
-            <th style="text-align:right">จำนวน</th><th style="text-align:right">รวม</th>
+            <th>ลำดับ</th><th>รายการสินค้า</th><th style="text-align:right">จำนวน</th>
+            <th style="text-align:right">ราคา/หน่วย</th><th style="text-align:right">รวม</th>
           </tr>
         </thead>
         <tbody id="quote-body"></tbody>
@@ -2044,12 +2076,13 @@ function updateQuoteActionButton() {
 // สร้างแถวสินค้าในใบเสร็จ (ใช้ร่วมกันทั้งตอนขายและพิมพ์ซ้ำ) เพื่อให้ S/N ขึ้นใต้ชื่อสินค้าเสมอ
 function receiptRowsHtml(items) {
   const esc = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  return (items || []).map(it => {
-    const list = Array.isArray(it.serials) ? it.serials : (it.serials ? [it.serials] : []);
-    const sn = list.filter(Boolean).map(s => `<div style="font-size:11px;margin-top:2px;word-break:break-all">S/N: ${esc(s)}</div>`).join('');
+  return (items || []).map((it, i) => {
+    const list = (Array.isArray(it.serials) ? it.serials : (it.serials ? [it.serials] : [])).filter(Boolean);
+    const sn = list.length ? `<div class="rc-sn-box">` + list.map((s, n) => `<div class="rc-sn">S/N${list.length > 1 ? ' ' + (n+1) : ''}: <b>${esc(s)}</b></div>`).join('') + `</div>` : '';
     const free = it.priceType === 'free' ? ' (ของแถม)' : '';
     const price = Number(it.price) || 0, qty = Number(it.qty) || 1;
-    return `<tr><td style="font-size:11px">${it.id||''}</td><td>${it.name||''}${free}${sn}</td><td style="text-align:right">${fmt(price)}</td><td style="text-align:right">${qty}</td><td style="text-align:right">${fmt(price*qty)}</td></tr>`;
+    const money = v => v ? fmt(v) : '฿0';
+    return `<tr class="rc-item"><td class="rc-no">${i+1}</td><td class="rc-desc"><div class="rc-name">${it.name||''}${free}</div><div class="rc-code">รหัส: ${it.id||'-'}</div>${sn}</td><td class="rc-qty">${qty}<span class="rc-unit"> × ${money(price)}</span></td><td class="rc-price">${money(price)}</td><td class="rc-total">${money(price*qty)}</td></tr>`;
   }).join('');
 }
 
@@ -2085,17 +2118,7 @@ function goToQuote() {
   const depositDeduct = getDepositDeductionAmount();
   const grand = Math.max(0, subTotal - discountVal - depositDeduct);
   
-  let htmlBody = cart.map(item => {
-    const isFree = item.priceType === 'free';
-    return `
-    <tr ${isFree ? 'style="color:var(--amber)"' : ''}>
-      <td style="font-size:12px;color:${isFree?'var(--amber)':'var(--text2)'}">${item.id}</td>
-      <td>${item.name}${isFree ? ' <span style="font-size:10px;background:var(--amber);color:#000;padding:1px 5px;border-radius:3px;font-weight:700">ของแถม</span>' : ''}</td>
-      <td style="text-align:right">${isFree ? '-' : fmt(item.price)}</td>
-      <td style="text-align:right">${item.qty}</td>
-      <td style="text-align:right;font-weight:600">${isFree ? '฿0' : fmt(item.price * item.qty)}</td>
-    </tr>`;
-  }).join('');
+  let htmlBody = receiptRowsHtml(cart);
     
   // --- จุดที่แก้ไข: เพิ่มบรรทัดแสดงส่วนลดในตารางใบเสร็จ ---
   if (discountVal > 0) {
