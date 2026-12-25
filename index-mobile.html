@@ -799,7 +799,7 @@ body.print-slip { margin: 0 !important; padding: 0 !important; }
           <div class="quote-meta-item"><label>เบอร์โทร</label><p id="q-phone"></p></div>
           <div class="quote-meta-item"><label>วันที่</label><p id="q-date"></p></div>
           <div class="quote-meta-item"><label>ผู้ขาย</label><p id="q-seller"></p></div>
-          <div class="quote-meta-item" style="grid-column:1/-1"><label>หมายเหตุ / S/N สินค้า (แก้ไขก่อนพิมพ์ได้)</label><textarea id="q-note" rows="2" style="width:100%;font-family:inherit;font-size:inherit;color:inherit;background:transparent;border:1px dashed var(--border);border-radius:4px;padding:4px 6px;resize:vertical;margin-top:2px"></textarea></div>
+          <div class="quote-meta-item" style="grid-column:1/-1"><label>หมายเหตุ (แก้ไขก่อนพิมพ์ได้)</label><textarea id="q-note" rows="2" style="width:100%;font-family:inherit;font-size:inherit;color:inherit;background:transparent;border:1px dashed var(--border);border-radius:4px;padding:4px 6px;resize:vertical;margin-top:2px"></textarea></div>
         </div>
       </div>
       <style>@media print { #q-note { border:none !important; padding:0 !important; resize:none !important; } }</style>
@@ -2027,6 +2027,26 @@ async function cancelDepositBill(dep) {
   renderDepositsReport();
 }
 
+// Build sale receipt rows from the exact sale snapshot (including per-unit S/N).
+// S/N stays attached to the sale item; it is not read from or written to the Products sheet.
+function buildSaleReceiptItemRows(items) {
+  const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+  return (Array.isArray(items) ? items : []).map(item => {
+    const serialValues = Array.isArray(item.serials)
+      ? item.serials
+      : (typeof item.serials === 'string' ? item.serials.split(/[;,\n]/) : []);
+    const serials = serialValues.map(value => String(value ?? '').trim()).filter(Boolean);
+    const snHtml = serials.length
+      ? \`<div style="font-size:10px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere;word-break:break-word">S/N: \${serials.map(safe).join(', ')}</div>\`
+      : '';
+    const qty = Number(item.qty) > 0 ? Number(item.qty) : 1;
+    const price = Number(item.price) || 0;
+    return \`<tr><td style="font-size:11px">\${safe(item.id || '')}</td><td>\${safe(item.name || '')}\${snHtml}</td><td style="text-align:right">\${fmt(price)}</td><td style="text-align:right">\${qty}</td><td style="text-align:right">\${fmt(price * qty)}</td></tr>\`;
+  }).join('');
+}
+
 function updateQuoteActionButton() {
   const btn = document.getElementById('btn-sale-action');
   if (!btn) return;
@@ -2101,9 +2121,9 @@ async function confirmSale() {
   const saleItems = JSON.parse(JSON.stringify(cart));
   for (const it of saleItems) {
     it.stockSource = stockLabelFor(it);
-    it.serials = Array.isArray(it.serials) ? it.serials : [];
-    if (it.serials.length !== it.qty) it.serials = [];
-    for (let unit=it.serials.length; unit<it.qty; unit++) {
+    // S/N เป็นข้อมูลของการขายครั้งนี้เท่านั้น: ห้ามนำค่าที่ติดมากับสินค้า/ตะกร้าครั้งก่อนมาใช้ซ้ำ
+    it.serials = [];
+    for (let unit=0; unit<Number(it.qty || 0); unit++) {
       const sn = prompt(`กรอก S/N ของสินค้า\n${it.name}\n${unit+1}/${it.qty}\n(เว้นว่างได้)`, '') ;
       if (sn === null) return;
       it.serials.push(String(sn).trim());
@@ -2148,10 +2168,7 @@ async function confirmSale() {
   let invoiceMeta = document.getElementById('q-invoice-number');
   if (!invoiceMeta) { invoiceMeta = document.createElement('div'); invoiceMeta.id='q-invoice-number'; invoiceMeta.style.cssText='font-weight:bold;margin:4px 0;text-align:right'; const meta=document.querySelector('#page-quote .quote-meta'); if(meta) meta.appendChild(invoiceMeta); }
   invoiceMeta.textContent = 'Invoice: ' + sale.invoiceNumber;
-  document.getElementById('quote-body').innerHTML = sale.items.map(it => {
-    const snTxt=(it.serials||[]).filter(Boolean).join(', ');
-    return `<tr><td style="font-size:11px">${it.id||''}</td><td>${it.name||''}${snTxt?`<div style="font-size:10px;margin-top:2px">S/N: ${snTxt}</div>`:''}</td><td style="text-align:right">${fmt(it.price||0)}</td><td style="text-align:right">${it.qty||1}</td><td style="text-align:right">${fmt((it.price||0)*(it.qty||1))}</td></tr>`;
-  }).join('');
+  document.getElementById('quote-body').innerHTML = buildSaleReceiptItemRows(sale.items);
   // Keep the receipt summary rows after rebuilding item rows for printing.
   // Item unit prices remain the original prices; the discount is shown separately.
   if (discountVal > 0 || depositDeduct > 0) {
@@ -2801,14 +2818,7 @@ function reprintSale(saleId) {
   document.getElementById('q-seller').textContent = saleData.sellerName || saleData.seller;
   
   const grand = saleData.total;
-  document.getElementById('quote-body').innerHTML = (saleData.items || []).map(item => `
-    <tr>
-      <td style="font-size:12px;color:var(--text2)">${item.id}</td>
-      <td>${item.name}</td>
-      <td style="text-align:right">${fmt(item.price)}</td>
-      <td style="text-align:right">${item.qty}</td>
-      <td style="text-align:right;font-weight:600">${fmt(item.price * item.qty)}</td>
-    </tr>`).join('');
+  document.getElementById('quote-body').innerHTML = buildSaleReceiptItemRows(saleData.items);
   document.getElementById('quote-grand').textContent = fmt(grand);
   
   updateQuoteActionButton();
@@ -3122,14 +3132,7 @@ async function reprintFromHistory(saleId) {
   document.getElementById('q-date').textContent   = isNaN(t) ? saleData.time :
     t.toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'});
   document.getElementById('q-seller').textContent = saleData.sellerName || saleData.seller;
-  document.getElementById('quote-body').innerHTML = (saleData.items||[]).map(item => `
-    <tr>
-      <td style="font-size:12px;color:var(--text2)">${item.id}</td>
-      <td>${item.name}</td>
-      <td style="text-align:right">${fmt(item.price)}</td>
-      <td style="text-align:right">${item.qty}</td>
-      <td style="text-align:right;font-weight:600">${fmt(item.price*item.qty)}</td>
-    </tr>`).join('');
+  document.getElementById('quote-body').innerHTML = buildSaleReceiptItemRows(saleData.items);
   const discRow = saleData.discount > 0 ?
     `<tr style="border-top:1px dashed var(--border)">
       <td colspan="4" style="text-align:right;color:var(--amber);font-weight:600">ส่วนลด:</td>
