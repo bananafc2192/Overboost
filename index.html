@@ -1869,8 +1869,35 @@ function updateQuoteActionButton() {
   }
 }
 
+// สร้างแถวสินค้าในใบเสร็จ (ใช้ร่วมกันทั้งตอนขายและพิมพ์ซ้ำ) เพื่อให้ S/N ขึ้นใต้ชื่อสินค้าเสมอ
+function receiptRowsHtml(items) {
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  return (items || []).map(it => {
+    const list = Array.isArray(it.serials) ? it.serials : (it.serials ? [it.serials] : []);
+    const sn = list.filter(Boolean).map(s => `<div style="font-size:11px;margin-top:2px;word-break:break-all">S/N: ${esc(s)}</div>`).join('');
+    const free = it.priceType === 'free' ? ' (ของแถม)' : '';
+    const price = Number(it.price) || 0, qty = Number(it.qty) || 1;
+    return `<tr><td style="font-size:11px">${it.id||''}</td><td>${it.name||''}${free}${sn}</td><td style="text-align:right">${fmt(price)}</td><td style="text-align:right">${qty}</td><td style="text-align:right">${fmt(price*qty)}</td></tr>`;
+  }).join('');
+}
+
+// แสดงเลข Invoice ของบิลที่กำลังเปิดอยู่ (ส่งค่าว่าง = ล้างเลขของบิลก่อนหน้า)
+function setReceiptInvoice(no) {
+  let el = document.getElementById('q-invoice-number');
+  if (!el) {
+    const meta = document.querySelector('#page-quote .quote-meta');
+    if (!meta) return;
+    el = document.createElement('div');
+    el.id = 'q-invoice-number';
+    el.style.cssText = 'font-weight:bold;margin:4px 0;text-align:right';
+    meta.appendChild(el);
+  }
+  el.textContent = no ? 'Invoice: ' + no : '';
+}
+
 function goToQuote() {
   if (cart.length === 0) return;
+  setReceiptInvoice('');
   isReprintMode = false;
   const custName = document.getElementById('cust-name').value || 'ลูกค้าทั่วไป';
   const custPhone = document.getElementById('cust-phone').value || '-';
@@ -1972,14 +1999,8 @@ async function confirmSale() {
     pendingDeposit = null; updateDepositLinkBanners();
   }
   window.currentPrintedSale = sale;
-  // Inject invoice number and S/N details into the printable receipt without changing discount calculations.
-  let invoiceMeta = document.getElementById('q-invoice-number');
-  if (!invoiceMeta) { invoiceMeta = document.createElement('div'); invoiceMeta.id='q-invoice-number'; invoiceMeta.style.cssText='font-weight:bold;margin:4px 0;text-align:right'; const meta=document.querySelector('#page-quote .quote-meta'); if(meta) meta.appendChild(invoiceMeta); }
-  invoiceMeta.textContent = 'Invoice: ' + sale.invoiceNumber;
-  document.getElementById('quote-body').innerHTML = sale.items.map(it => {
-    const snTxt=(it.serials||[]).filter(Boolean).join(', ');
-    return `<tr><td style="font-size:11px">${it.id||''}</td><td>${it.name||''}${snTxt?`<div style="font-size:10px;margin-top:2px">S/N: ${snTxt}</div>`:''}</td><td style="text-align:right">${fmt(it.price||0)}</td><td style="text-align:right">${it.qty||1}</td><td style="text-align:right">${fmt((it.price||0)*(it.qty||1))}</td></tr>`;
-  }).join('');
+  setReceiptInvoice(sale.invoiceNumber);
+  document.getElementById('quote-body').innerHTML = receiptRowsHtml(sale.items);
   // Keep the receipt summary rows after rebuilding item rows for printing.
   // Item unit prices remain the original prices; the discount is shown separately.
   if (discountVal > 0 || depositDeduct > 0) {
@@ -2629,14 +2650,8 @@ function reprintSale(saleId) {
   document.getElementById('q-seller').textContent = saleData.sellerName || saleData.seller;
   
   const grand = saleData.total;
-  document.getElementById('quote-body').innerHTML = (saleData.items || []).map(item => `
-    <tr>
-      <td style="font-size:12px;color:var(--text2)">${item.id}</td>
-      <td>${item.name}</td>
-      <td style="text-align:right">${fmt(item.price)}</td>
-      <td style="text-align:right">${item.qty}</td>
-      <td style="text-align:right;font-weight:600">${fmt(item.price * item.qty)}</td>
-    </tr>`).join('');
+  setReceiptInvoice(saleData.invoiceNumber);
+  document.getElementById('quote-body').innerHTML = receiptRowsHtml(saleData.items);
   document.getElementById('quote-grand').textContent = fmt(grand);
   
   updateQuoteActionButton();
@@ -2950,14 +2965,8 @@ async function reprintFromHistory(saleId) {
   document.getElementById('q-date').textContent   = isNaN(t) ? saleData.time :
     t.toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'});
   document.getElementById('q-seller').textContent = saleData.sellerName || saleData.seller;
-  document.getElementById('quote-body').innerHTML = (saleData.items||[]).map(item => `
-    <tr>
-      <td style="font-size:12px;color:var(--text2)">${item.id}</td>
-      <td>${item.name}</td>
-      <td style="text-align:right">${fmt(item.price)}</td>
-      <td style="text-align:right">${item.qty}</td>
-      <td style="text-align:right;font-weight:600">${fmt(item.price*item.qty)}</td>
-    </tr>`).join('');
+  setReceiptInvoice(saleData.invoiceNumber);
+  document.getElementById('quote-body').innerHTML = receiptRowsHtml(saleData.items);
   const discRow = saleData.discount > 0 ?
     `<tr style="border-top:1px dashed var(--border)">
       <td colspan="4" style="text-align:right;color:var(--amber);font-weight:600">ส่วนลด:</td>
