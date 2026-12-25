@@ -2043,7 +2043,9 @@ function buildSaleReceiptItemRows(items) {
       : '';
     const qty = Number(item.qty) > 0 ? Number(item.qty) : 1;
     const price = Number(item.price) || 0;
-    return `<tr><td style="font-size:11px">${safe(item.id || '')}</td><td>${safe(item.name || '')}${snHtml}</td><td style="text-align:right">${fmt(price)}</td><td style="text-align:right">${qty}</td><td style="text-align:right">${fmt(price * qty)}</td></tr>`;
+    const isFree = item.priceType === 'free' || item.isFree === true;
+    const itemName = `${safe(item.name || '')}${isFree ? ' <span style="font-size:10px;background:var(--amber);color:#000;padding:1px 5px;border-radius:3px;font-weight:700">ของแถม</span>' : ''}${snHtml}`;
+    return `<tr ${isFree ? 'style="color:var(--amber)"' : ''}><td style="font-size:12px;color:${isFree ? 'var(--amber)' : 'var(--text2)'}">${safe(item.id || '')}</td><td>${itemName}</td><td style="text-align:right">${isFree ? '-' : fmt(price)}</td><td style="text-align:right">${qty}</td><td style="text-align:right;font-weight:600">${isFree ? '฿0' : fmt(price * qty)}</td></tr>`;
   }).join('');
 }
 
