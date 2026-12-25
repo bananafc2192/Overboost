@@ -1867,11 +1867,11 @@ function buildSaleReceiptItemRows(items) {
       : (typeof item.serials === 'string' ? item.serials.split(/[;,\n]/) : []);
     const serials = serialValues.map(value => String(value ?? '').trim()).filter(Boolean);
     const snHtml = serials.length
-      ? \`<div style="font-size:10px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere;word-break:break-word">S/N: \${serials.map(safe).join(', ')}</div>\`
+      ? `<div style="font-size:10px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere;word-break:break-word">S/N: ${serials.map(safe).join(', ')}</div>`
       : '';
     const qty = Number(item.qty) > 0 ? Number(item.qty) : 1;
     const price = Number(item.price) || 0;
-    return \`<tr><td style="font-size:11px">\${safe(item.id || '')}</td><td>\${safe(item.name || '')}\${snHtml}</td><td style="text-align:right">\${fmt(price)}</td><td style="text-align:right">\${qty}</td><td style="text-align:right">\${fmt(price * qty)}</td></tr>\`;
+    return `<tr><td style="font-size:11px">${safe(item.id || '')}</td><td>${safe(item.name || '')}${snHtml}</td><td style="text-align:right">${fmt(price)}</td><td style="text-align:right">${qty}</td><td style="text-align:right">${fmt(price * qty)}</td></tr>`;
   }).join('');
 }
 
